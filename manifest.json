@@ -16,5 +16,6 @@
     "discovery",
     "bpm",
     "dj"
-  ]
+  ],
+  "version": "1.2.0"
 }

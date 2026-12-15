@@ -1402,6 +1402,108 @@
     return o.scrollTop;
   }
 
+  // src/domain/selection.ts
+  function selectRow(prev, rows, uri, gesture = {}) {
+    if (gesture.context && prev.uris.has(uri)) return prev;
+    const uris = gesture.toggle ? new Set(prev.uris) : /* @__PURE__ */ new Set();
+    if (gesture.range) {
+      const start = rows.findIndex((t) => t.uri === prev.anchor);
+      const end = rows.findIndex((t) => t.uri === uri);
+      if (start >= 0 && end >= 0) {
+        for (let i = Math.min(start, end); i <= Math.max(start, end); i++) uris.add(rows[i].uri);
+        return { uris, anchor: prev.anchor, focus: uri };
+      }
+    }
+    if (uris.delete(uri)) {
+      const focus = rows.find((t) => uris.has(t.uri))?.uri;
+      return { uris, anchor: focus, focus };
+    }
+    uris.add(uri);
+    return { uris, anchor: uri, focus: uri };
+  }
+  function queueTracks(rows, selection) {
+    return rows.filter((t) => selection.uris.has(t.uri)).map(({ uri }) => ({ uri }));
+  }
+
+  // src/ui/playRecommendations.ts
+  async function playRecommendations(playlist, rows, uri) {
+    const index = rows.findIndex((row) => row.uri === uri);
+    if (index < 0) return;
+    const player = Spicetify.Player;
+    if (player.data?.item?.uri === uri) {
+      player.togglePlay();
+      return;
+    }
+    const context = {
+      uri: playlist.replace(/^spotify:/, "spotify:internal:recs:"),
+      pages: [{ items: rows.map(({ uri: uri2 }) => ({ uri: uri2, type: "track", uid: null, provider: null })) }]
+    };
+    try {
+      await player.origin.play(
+        context,
+        { featureIdentifier: "playlist_recommendations" },
+        { skipTo: { index }, shuffle: false, repeat: 0 }
+      );
+    } catch (error) {
+      console.warn("[crate-digger] recommendation playback failed", error);
+      try {
+        await player.playUri(uri);
+        Spicetify.showNotification("Playing this track only. Couldn't start the recommendation list.", true);
+      } catch (singleError) {
+        console.error("[crate-digger] track playback failed", singleError);
+        Spicetify.showNotification("Couldn't play this track", true);
+      }
+    }
+  }
+
+  // src/ui/react.ts
+  var R = () => Spicetify.React;
+
+  // src/ui/QueueMenu.tsx
+  async function enqueue(tracks) {
+    try {
+      await Spicetify.addToQueue(tracks);
+      Spicetify.showNotification(tracks.length === 1 ? "Added to queue" : `Added ${tracks.length} tracks to queue`);
+    } catch (error) {
+      console.error("[crate-digger] queue failed", error);
+      Spicetify.showNotification("Couldn't add to queue", true);
+    }
+  }
+  function QueueMenu({ position, tracks, close }) {
+    const { useLayoutEffect, useRef } = R();
+    const ref = useRef(null);
+    useLayoutEffect(() => {
+      const button = ref.current;
+      const root = button.parentElement.getBoundingClientRect();
+      button.style.left = Math.max(0, Math.min(position.x - root.left, root.width - button.offsetWidth)) + "px";
+      button.style.top = Math.max(0, Math.min(position.y - root.top, root.height - button.offsetHeight)) + "px";
+      button.focus({ preventScroll: true });
+      const outside = (e) => {
+        if (!button.contains(e.target)) close();
+      };
+      const onKey = (e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      };
+      document.addEventListener("mousedown", outside, true);
+      document.addEventListener("keydown", onKey, true);
+      document.addEventListener("scroll", close, true);
+      window.addEventListener("resize", close);
+      return () => {
+        document.removeEventListener("mousedown", outside, true);
+        document.removeEventListener("keydown", onKey, true);
+        document.removeEventListener("scroll", close, true);
+        window.removeEventListener("resize", close);
+      };
+    }, [position, close]);
+    return /* @__PURE__ */ Spicetify.React.createElement("button", { className: "prr-queue", ref, onBlur: close, onClick: () => {
+      close();
+      void enqueue(tracks);
+    } }, /* @__PURE__ */ Spicetify.React.createElement("svg", { width: "16", height: "16", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: "1.5", "aria-hidden": "true" }, /* @__PURE__ */ Spicetify.React.createElement("path", { d: "M1 3h14M1 7h7M1 11h6M12 8v7M8.5 11.5h7" })), "Add to queue", tracks.length > 1 && ` (${tracks.length})`);
+  }
+
   // src/domain/virtual.ts
   var FALLBACK_VIEWPORT = 1e3;
   function windowRange(i) {
@@ -1605,9 +1707,6 @@
     }
   }
 
-  // src/ui/react.ts
-  var R = () => Spicetify.React;
-
   // src/ui/MenuButton.tsx
   function MenuButton(props) {
     const { useEffect, useRef, useState } = R();
@@ -1733,7 +1832,7 @@
       return /* @__PURE__ */ Spicetify.React.createElement("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", className: "prr-spin" }, /* @__PURE__ */ Spicetify.React.createElement("circle", { cx: "8", cy: "8", r: "6.5", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeDasharray: "28 13", strokeLinecap: "round" }));
     return /* @__PURE__ */ Spicetify.React.createElement("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, /* @__PURE__ */ Spicetify.React.createElement("circle", { cx: "8", cy: "8", r: "7.25", fill: "none", stroke: "currentColor", strokeWidth: "1.5" }), /* @__PURE__ */ Spicetify.React.createElement("path", { d: "M8 4.75v6.5M4.75 8h6.5", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" }));
   }
-  function TrackRowImpl({ uri, track, columns: columns2, meta, editable, added, adding, playState: playState2, selected, onSelect, keyNotation }) {
+  function TrackRowImpl({ uri, track, columns: columns2, meta, editable, added, adding, playState: playState2, selected, onSelect, onMenu, onPlay, keyNotation }) {
     const state2 = added ? "added" : adding ? "adding" : "add";
     const label = !editable ? "Read-only playlist" : added ? "Added to the playlist" : adding ? "Adding\u2026" : "Add to the playlist";
     return /* @__PURE__ */ Spicetify.React.createElement(
@@ -1741,11 +1840,16 @@
       {
         className: "prr-row" + (added ? " prr-row-added" : "") + (playState2 ? ` prr-row-current prr-row-${playState2}` : "") + (selected ? " prr-row-selected" : ""),
         "aria-selected": selected,
-        title: playState2 === "playing" ? "Click to pause" : playState2 === "paused" ? "Click to resume" : "Click to play",
-        onClick: () => {
-          onSelect(track.uri);
-          if (playState2) Spicetify.Player.togglePlay();
-          else void Spicetify.Player.playUri(track.uri);
+        title: playState2 === "playing" ? "Double-click to pause" : playState2 === "paused" ? "Double-click to resume" : "Double-click to play",
+        onClick: (e) => onSelect(track.uri, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }),
+        onContextMenu: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onMenu(track.uri, e.clientX, e.clientY);
+        },
+        onDoubleClick: (e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("button")) return;
+          onPlay(track.uri);
         }
       },
       /* @__PURE__ */ Spicetify.React.createElement("td", { className: "prr-action" }, /* @__PURE__ */ Spicetify.React.createElement(
@@ -1786,6 +1890,7 @@
 }\r
 \r
 .prr-root {\r
+  position: relative;\r
   display: flex;\r
   flex-direction: column;\r
   gap: 12px;\r
@@ -1887,7 +1992,24 @@
 .prr-table td.prr-action { padding: 0 0 0 4px; }\r
 .prr-table td.prr-action + td { padding-left: 4px; padding-right: 4px; }\r
 /* Fixed heights: the list is virtualised (ROW_HEIGHT / HEADER_HEIGHT in RecommenderModal.tsx). */\r
-.prr-row { cursor: pointer; height: 52px; }\r
+.prr-row { cursor: pointer; height: 52px; user-select: none; }\r
+.prr-queue {\r
+  position: absolute;\r
+  z-index: 10;\r
+  display: flex;\r
+  align-items: center;\r
+  gap: 12px;\r
+  padding: 14px 18px;\r
+  border: 0;\r
+  border-radius: 6px;\r
+  background: var(--spice-card, #282828);\r
+  color: var(--spice-text, #fff);\r
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);\r
+  font-size: 14px;\r
+  white-space: nowrap;\r
+  cursor: pointer;\r
+}\r
+.prr-queue:hover { background: var(--spice-highlight, #404040); }\r
 .prr-table th { height: 34px; box-sizing: border-box; }\r
 .prr-spacer td { padding: 0; border: 0; }\r
 .prr-row td:first-child { border-radius: 4px 0 0 4px; }\r
@@ -2072,11 +2194,23 @@
     const [scrollTop, setScrollTop] = useState(() => getSession(uri)?.scrollTop ?? 0);
     const widths = layoutWidths(tableWidth || 1e3, [ADD_SIZE, COVER_SIZE, TITLE_SIZE, ...columns2.map((c) => c.size)]);
     const shortcutsOn = useSyncExternalStore(subscribeShortcutPrefs, shortcutsEnabled);
-    const [selected, setSelected] = useState(null);
-    const onSelect = useCallback((trackUri) => setSelected(trackUri), []);
+    const [selection, setSelection] = useState(() => ({ uris: /* @__PURE__ */ new Set() }));
+    const [menu, setMenu] = useState(null);
+    const closeMenu = useCallback(() => setMenu(null), []);
     const latest = useRef(null);
+    const onSelect = useCallback((trackUri, gesture) => {
+      const rows = latest.current?.visible ?? [];
+      setSelection((prev) => selectRow(prev, rows, trackUri, gesture));
+    }, []);
+    const onPlay = useCallback((trackUri) => {
+      if (latest.current) void playRecommendations(uri, latest.current.visible, trackUri);
+    }, [uri]);
+    const onMenu = useCallback((trackUri, x, y) => {
+      onSelect(trackUri, { context: true });
+      setMenu({ x, y });
+    }, [onSelect]);
     useEffect(() => {
-      if (!shortcutsOn) return;
+      if (!shortcutsOn || menu) return;
       const onKey = (e) => {
         const action = keyAction(e);
         const L = latest.current;
@@ -2090,20 +2224,19 @@
           const current = L.visible.findIndex((t) => t.uri === L.selected);
           const index = moveSelection(current, action === "down" ? 1 : -1, L.visible.length);
           if (index < 0) return;
-          setSelected(L.visible[index].uri);
+          onSelect(L.visible[index].uri, { range: e.shiftKey });
           el.scrollTop = scrollToShow({ index, scrollTop: el.scrollTop, viewport: el.clientHeight, rowHeight: ROW_HEIGHT, headerHeight: HEADER_HEIGHT });
         } else {
           const t = L.visible.find((x) => x.uri === L.selected);
           if (!t) return;
           if (action === "play") {
-            if (L.nowUri === t.uri) Spicetify.Player.togglePlay();
-            else void Spicetify.Player.playUri(t.uri);
+            onPlay(t.uri);
           } else if (action === "add" && L.editable) void addToPlaylist(uri, t.uri);
         }
       };
       document.addEventListener("keydown", onKey, true);
       return () => document.removeEventListener("keydown", onKey, true);
-    }, [shortcutsOn, uri]);
+    }, [shortcutsOn, uri, menu, onSelect, onPlay]);
     useEffect(() => {
       const el = listRef.current;
       if (!el) return;
@@ -2147,7 +2280,8 @@
       collectionArtistUris: library.collectionArtistUris
     };
     const visible = applyFilters(s2.tracks, s2.filters, ctx);
-    latest.current = { visible, selected, editable: s2.editable, nowUri: now.uri };
+    const tracks = queueTracks(visible, selection);
+    latest.current = { visible, selected: selection.focus, editable: s2.editable };
     const range = windowRange({
       scrollTop,
       viewport,
@@ -2169,7 +2303,7 @@
     });
     const loadLabel = library.status === "loading" ? "Reading library\u2026" : s2.digProgress ? `Loading\u2026 ${Math.min(s2.digProgress.found, s2.digProgress.target)} / ${s2.digProgress.target}` : "Loading\u2026";
     const libraryNote = library.status === "loading" ? " \xB7 reading your library\u2026" : library.status === "error" ? " \xB7 couldn't read your library" : "";
-    return /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-root" }, !s2.editable && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-warning" }, "Read-only: you can't add tracks to this playlist"), /* @__PURE__ */ Spicetify.React.createElement(FiltersBar, { uri, filters: s2.filters }), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-toolbar" }, /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-counter" }, visible.length, " shown / ", available, " loaded", libraryNote), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-toolbar-actions" }, /* @__PURE__ */ Spicetify.React.createElement(ShortcutsMenu, { enabled: shortcutsOn }), /* @__PURE__ */ Spicetify.React.createElement(ColumnsMenu, { visible: columnIds, keyNotation }))), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-list", ref: listRef }, empty2 && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty" }, /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty-title" }, empty2.busy && /* @__PURE__ */ Spicetify.React.createElement(Spinner, null), empty2.title), empty2.detail && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty-detail" }, empty2.detail)), visible.length > 0 && /* @__PURE__ */ Spicetify.React.createElement("table", { className: "prr-table", style: { width: widths.reduce((a, b) => a + b, 0) } }, /* @__PURE__ */ Spicetify.React.createElement("colgroup", null, /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[0] } }), /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[1] } }), /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[2] } }), columns2.map((c, i) => /* @__PURE__ */ Spicetify.React.createElement("col", { key: c.id, style: { width: widths[3 + i] } }))), /* @__PURE__ */ Spicetify.React.createElement("thead", null, /* @__PURE__ */ Spicetify.React.createElement("tr", null, /* @__PURE__ */ Spicetify.React.createElement("th", { "aria-label": "Add" }), /* @__PURE__ */ Spicetify.React.createElement("th", { colSpan: 2 }, "Title"), columns2.map((c) => /* @__PURE__ */ Spicetify.React.createElement("th", { key: c.id, className: c.numeric ? "prr-num" : void 0 }, c.id === "key" ? (
+    return /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-root" }, menu && tracks.length > 0 && /* @__PURE__ */ Spicetify.React.createElement(QueueMenu, { position: menu, tracks, close: closeMenu }), !s2.editable && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-warning" }, "Read-only: you can't add tracks to this playlist"), /* @__PURE__ */ Spicetify.React.createElement(FiltersBar, { uri, filters: s2.filters }), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-toolbar" }, /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-counter" }, visible.length, " shown / ", available, " loaded", libraryNote, tracks.length > 0 && ` \xB7 ${tracks.length} selected`), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-toolbar-actions" }, /* @__PURE__ */ Spicetify.React.createElement(ShortcutsMenu, { enabled: shortcutsOn }), /* @__PURE__ */ Spicetify.React.createElement(ColumnsMenu, { visible: columnIds, keyNotation }))), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-list", ref: listRef }, empty2 && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty" }, /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty-title" }, empty2.busy && /* @__PURE__ */ Spicetify.React.createElement(Spinner, null), empty2.title), empty2.detail && /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-empty-detail" }, empty2.detail)), visible.length > 0 && /* @__PURE__ */ Spicetify.React.createElement("table", { className: "prr-table", style: { width: widths.reduce((a, b) => a + b, 0) } }, /* @__PURE__ */ Spicetify.React.createElement("colgroup", null, /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[0] } }), /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[1] } }), /* @__PURE__ */ Spicetify.React.createElement("col", { style: { width: widths[2] } }), columns2.map((c, i) => /* @__PURE__ */ Spicetify.React.createElement("col", { key: c.id, style: { width: widths[3 + i] } }))), /* @__PURE__ */ Spicetify.React.createElement("thead", null, /* @__PURE__ */ Spicetify.React.createElement("tr", null, /* @__PURE__ */ Spicetify.React.createElement("th", { "aria-label": "Add" }), /* @__PURE__ */ Spicetify.React.createElement("th", { colSpan: 2 }, "Title"), columns2.map((c) => /* @__PURE__ */ Spicetify.React.createElement("th", { key: c.id, className: c.numeric ? "prr-num" : void 0 }, c.id === "key" ? (
       // Click to switch notation (Musical → Camelot → Open Key)
       /* @__PURE__ */ Spicetify.React.createElement("button", { className: "prr-th-btn", title: "Click to change the key notation", onClick: cycleKeyNotation }, "Key \xB7 ", KEY_NOTATIONS.find((n) => n.id === keyNotation)?.label)
     ) : c.label)))), /* @__PURE__ */ Spicetify.React.createElement("tbody", null, range.start > 0 && /* @__PURE__ */ Spicetify.React.createElement("tr", { className: "prr-spacer", "aria-hidden": "true", style: { height: range.start * ROW_HEIGHT } }, /* @__PURE__ */ Spicetify.React.createElement("td", { colSpan: widths.length })), visible.slice(range.start, range.end).map((t) => /* @__PURE__ */ Spicetify.React.createElement(
@@ -2184,8 +2318,10 @@
         added: s2.added.has(t.uri),
         adding: s2.adding.has(t.uri),
         playState: playState(now, t.uri),
-        selected: t.uri === selected,
+        selected: selection.uris.has(t.uri),
         onSelect,
+        onMenu,
+        onPlay,
         keyNotation
       }
     )), range.end < visible.length && /* @__PURE__ */ Spicetify.React.createElement("tr", { className: "prr-spacer", "aria-hidden": "true", style: { height: (visible.length - range.end) * ROW_HEIGHT } }, /* @__PURE__ */ Spicetify.React.createElement("td", { colSpan: widths.length }))))), /* @__PURE__ */ Spicetify.React.createElement("div", { className: "prr-footer" }, /* @__PURE__ */ Spicetify.React.createElement(
@@ -2194,6 +2330,7 @@
         className: "prr-btn prr-btn-secondary",
         disabled: busy,
         onClick: () => {
+          setSelection({ uris: /* @__PURE__ */ new Set() });
           resetSession(uri);
           resetExtras(uri);
           resetDigger(uri);

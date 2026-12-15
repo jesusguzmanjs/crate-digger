@@ -21,6 +21,8 @@ playlist and easily add them to it.
 - **Track info.** Genre (hover to see confidence levels), Plays, Key, BPM, Release Date and Duration. Choose which
   columns to show in the **Columns** menu; column widths resize to fit the available space. Keys can be displayed in
   Musical (Am), Camelot (8A) or Open Key (1m) format — click the **Key** column heading to change.
+- **Continuous playback.** Listen through the filtered results in order, or select several tracks and add them to
+  the Spotify queue. Both features work on read-only playlists.
 - **Designed for DJs.** The currently playing track is highlighted. Keyboard shortcuts let you seek, move through the
   list, play and add tracks without using the mouse.
 - **Persistent.** When you close the popup and re-open it, all previously loaded tracks, filters and scroll position
@@ -69,23 +71,53 @@ spicetify apply
 1. Open a playlist in Spotify.
 2. Press **F8**, or click the **Crate Digger** button next to the play button (only appears on playlists you own),
    or right-click the playlist → **Crate Digger**.
-3. Click a row to play it. Click **+** to add it to your playlist (only works on playlists you can edit).
-4. Click **Load More** to continue digging. Click **Restart** to begin again with different tracks.
+3. Click a row to select it. Double-click to start playback. Double-click the current track to pause or resume.
+4. Click **+** to add that track to the playlist if you can edit it.
+5. Click **Load more** for more recommendations or **Restart** to start a fresh search.
 
-**Keyboard shortcuts** (while the popup is open; toggle them on/off in the **Shortcuts** menu):
+### Add tracks to the queue
+
+Right-click a track and choose **Add to queue**. To queue several tracks together, select them first.
+
+| Action | Result |
+|---|---|
+| Click | Select just this track |
+| Ctrl + click (Cmd + click on macOS) | Add or remove one track from the selection |
+| Shift + click | Select a range from the starting row |
+| Right-click a selected row | Open the menu for the whole selection |
+| Right-click an unselected row | Select only that track and open its menu |
+
+Check the selected count above the list. **Add to queue** sends the selected tracks in list order, including
+those you scrolled past. Tracks hidden by filters are excluded. Press **Esc** to dismiss the menu.
+
+### Continuous playback
+
+Double-click a track or press **Enter** to start from that row. Spotify uses the entire filtered list in order,
+even if you've selected just a few tracks. Playback starts with shuffle and repeat off. Manually queued tracks
+play first, then Spotify continues through the recommendations. **Previous** and **Next** work after you close
+Crate Digger.
+
+Changing filters, loading more tracks or restarting the search leaves the current playback order intact.
+Start a different track in Crate Digger to use the updated list.
+
+### Keyboard shortcuts
+
+Use the **Shortcuts** menu to turn these controls on or off while the popup is open.
 
 | Key | Function |
 |---|---|
 | ← / → | Seek back / forward 10 s |
-| ↑ / ↓ | Move the selection through the list |
-| Enter | Play / pause the selected track |
-| A | Add the selected track to your playlist |
-
-When opened for the first time after Spotify starts, it takes a few seconds to load: it scans your library to
-identify the tracks and artists you already have. No data is sent outside of Spotify.
+| ↑ / ↓ | Move to the previous / next row |
+| Shift + ↑ / ↓ | Extend or shrink a range |
+| Enter | Play, pause or resume the active track |
+| A | Add only the active track to the playlist if you can edit it |
 
 ## Troubleshooting
 
+- **The first load takes a few seconds.** Crate Digger scans your library once per Spotify session to identify
+  tracks and artists you already have. No data is sent outside of Spotify.
+- **Only one track plays.** If Spotify rejects the list, Crate Digger shows a notification and tries to play
+  the chosen track on its own.
 - **Spotify has been updated and the extension is missing.** Spotify updates remove Spicetify. Run
   `spicetify backup apply`.
 - **Some columns are blank or fewer tracks appear.** The extension uses internal Spotify APIs, which may change when
